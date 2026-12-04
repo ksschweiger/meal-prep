@@ -329,7 +329,7 @@ const I = {
 };
 
 // Foods and recipes load from the Google Sheet (Foods and Recipes tabs).
-const APP_VERSION = '2026-11-30a';
+const APP_VERSION = '2026-12-04a';
 let FOODS = {}, MEALS = {};
 // Freezer tab keys that differ from Foods keys.
 const FZ_FOOD = {'chicken-breast':'chicken','ground-beef':'beef','ground-venison':'venison','beef-stew-meat':'stewmeat','italian-sausage':'isausage','chicken-whole':'halfchicken','pork-country-ribs':'porkribs'};
@@ -1157,7 +1157,9 @@ function compareCard(items, trip){
 // One shopping week's list: rows by category (Midweek = the fresh trip), pantry/freezer checks and seasonings.
 function groceryData(ci){
   const c = shopWeeks()[ci], {need, late, mid, use, when} = needsRange(c.start, c.end, true);
-  const cats = ['Meat','Produce','Dairy & eggs','Bakery','Frozen','Pantry','Midweek'], rows = {}, common = [], checks = [];
+  const cats = ['Meat','Produce','Dairy & eggs','Bakery','Frozen','Pantry','Midweek'], rows = {}, common = [], checks = [], skipped = [];
+  // Lean stretch (settings.leanUntil): only perishables get bought; meat, frozen, pantry items and seasonings come from what's on hand.
+  const lean = !!(S.settings.leanUntil && c.start <= S.settings.leanUntil), PERISH = ['Produce','Dairy & eggs','Bakery'];
   const haveIt = f => !!(S.haveIt||{})[ci+'|'+f];
   let total = 0;
   const midRows = [];
@@ -1172,6 +1174,7 @@ function groceryData(ci){
     if(n<5 && !F.freezerOnly){ return; }
     const packs = Math.ceil(n/F.pack - .03), cost = packs*F.price, extra = packs*F.pack - n;
     const row = {f,F,need:need[f],fromF,fromP,packs,cost,extra,short:F.freezerOnly && n>5, staple:!!st};
+    if(lean && !PERISH.includes(F.cat)){ skipped.push(row); return; }
     if(COMMON.includes(f)){ common.push(row); if(!haveIt(f)) total += cost; return; }
     total += cost;
     (rows[F.cat] = rows[F.cat]||[]).push(row);
@@ -1179,8 +1182,8 @@ function groceryData(ci){
   // Seasonings: what this week's recipes use vs. what's on hand
   const sn = spiceNeeds(c.start, c.end), buySp = [];
   Object.entries(sn).forEach(([id,g])=>{ const x = S.spices.find(z=>z.id===id); if(!x) return; const hv = x.have*28.35;
-    if(hv < g){ buySp.push(x); total += 3.49; } else if(hv < g*2) checks.push({kind:'spice', x, g}); });
-  return {c, need, late, mid, cats, rows, common, checks, haveIt, total, buySp, use, when};
+    if(hv < g){ if(lean) skipped.push({f:'sp-'+x.id, F:{n:x.n}}); else { buySp.push(x); total += 3.49; } } else if(hv < g*2) checks.push({kind:'spice', x, g}); });
+  return {c, need, late, mid, cats, rows, common, checks, haveIt, total, buySp, use, when, skipped, lean};
 }
 // Upcoming shopping trips in the next 7 days that actually have something to buy: the main trip and the midweek fresh trip.
 function upcomingTrips(){
@@ -1216,11 +1219,11 @@ function vGroceries(){
   const trip = T[ui.trip], mainPart = trip.parts.find(x=>x.kind==='main') || trip.parts[0], ci = ui.gc = mainPart.ci;
   let {c, need, late, mid, cats, haveIt, use, when} = groceryData(ci);
   // Gather this trip's items from each part (a main trip and/or a midweek fresh trip folded into it).
-  let rows = {}, common = [], checks = [], buySp = [], total;
+  let rows = {}, common = [], checks = [], buySp = [], skipped = [], lean = false, total;
   trip.parts.forEach(pt=>{ const g = groceryData(pt.ci);
     if(pt.kind==='mid'){ (rows.Midweek = rows.Midweek||[]).push(...g.rows.Midweek); return; }
     Object.keys(g.rows).forEach(k=>{ if(k!=='Midweek') (rows[k] = rows[k]||[]).push(...g.rows[k]); });
-    common.push(...g.common); checks.push(...g.checks); buySp.push(...g.buySp); });
+    common.push(...g.common); checks.push(...g.checks); buySp.push(...g.buySp); skipped.push(...g.skipped); lean = lean || g.lean; });
   if(trip.kind==='main' && rows.Midweek){ rows.Midweek.forEach(r=>{ (rows[r.F.cat] = rows[r.F.cat]||[]).push(r); }); delete rows.Midweek; }
   // Same food twice (e.g. weekly + fresh-trip peppers) becomes one line.
   Object.keys(rows).forEach(k=>{ const by = {}; rows[k] = rows[k].filter(r=>{ const base = r.f.replace(/-mid$/,''), x = by[base];
@@ -1274,6 +1277,7 @@ function vGroceries(){
     const bySlot = {}; ids.forEach(id=>{ (bySlot[tripWhen[id].slot] = bySlot[tripWhen[id].slot]||[]).push(id); });
     return `<details class="card more" style="border-style:dashed;border-top-style:dashed;padding-top:14px"><summary>Meals this trip covers (${ids.length})</summary>${['dinner','lunch','breakfast','snack'].filter(s=>bySlot[s]).map(s=>`<div style="font-weight:700;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);margin:10px 0 2px">${SLOT_LABEL[s]}</div>${bySlot[s].sort((a,b)=>tripWhen[a].days.slice().sort()[0]<tripWhen[b].days.slice().sort()[0]?-1:1).map(id=>`<div class="listrow" style="padding:6px 0"><span class="grow1">${esc(MEALS[id].n)}</span><span class="small muted">${dayRange(tripWhen[id].days)}</span></div>`).join('')}`).join('')}</details>`; })();
   const sec = all.length ? `<div class="card"><div class="eyebrow">Grocery list · ${all.filter(r=>r.packs>0&&onList(r)).length} items</div>${catKeys.map(k=>`<div style="font-weight:700;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);margin:12px 0 2px">${esc(k)}</div>${groupsOf[k].sort((a,b)=>a.F.n.localeCompare(b.F.n)).map(item).join('')}`).join('')}</div>` : '';
+  const leanCard = lean ? `<div class="banner prep">${I.cart}<div><b>Perishables only through ${nice(S.settings.leanUntil)}</b>${skipped.length ? `Not buying: ${skipped.map(r=>esc(r.F.n)).join(', ')}. Use what's in the freezer and pantry, or swap the meal if something's missing.` : 'Meat, pantry and frozen items come from what you have.'}</div></div>` : '';
   const sp = buySp.length ? `<div class="card"><div class="eyebrow">Seasonings</div>${buySp.map(x=>cbox(ci+'|sp-'+x.id, `<span class="grow1">${esc(x.n)}</span><span class="q">1<br><span class="money muted">$3.49</span></span>`)).join('')}</div>` : '';
   const rc = S.requests.filter(r=>/^Receipt/.test(r.text||'') && r.status!=='Done').length;
   const noBudget = !!(S.settings.budgetFrom && c.start.slice(0,7) < S.settings.budgetFrom);
@@ -1292,7 +1296,7 @@ function vGroceries(){
     if(!nights.length) return '';
     return `<details class="card more" style="border-style:dashed;border-top-style:dashed;padding-top:14px"><summary>Drinks this week (${nights.length})</summary>${nights.map(d=>{ const id = S.plan.days[d].d, x = MEALS[id].pair;
       return `<div class="listrow"><span class="b drink" style="width:28px;height:28px">${GLASS[x.glass][1]}</span><span class="grow1"><b>${esc(x.n)}</b><br><span class="small">${nice(d)} · with ${esc(MEALS[id].n)}</span></span></div>${x.buy.map(b=>`<div class="listrow" style="padding:6px 0 6px 38px"><span class="grow1 small">${esc(b)}</span></div>`).join('')}`; }).join('')}<p class="note" style="margin:4px 0 0">Kept separate from the grocery list and food budget.</p></details>`; })()}
-  ${mealsCard}${sec}${sp}<p class="note">Prices are rough estimates for the test. Checked items are on the grocery list and count toward the total. Meat rounds to whole 1 lb packs. When you tap Shopping done, the Pantry tab adds the shelf-stable items you bought (oil, rice, peanut butter and so on) and subtracts what this week's recipes use.</p>`;
+  ${leanCard}${mealsCard}${sec}${sp}<p class="note">Prices are rough estimates for the test. Checked items are on the grocery list and count toward the total. Meat rounds to whole 1 lb packs. When you tap Shopping done, the Pantry tab adds the shelf-stable items you bought (oil, rice, peanut butter and so on) and subtracts what this week's recipes use.</p>`;
 }
 
 // What a week's list buys for the pantry, used when shopping is marked done.
