@@ -329,7 +329,7 @@ const I = {
 };
 
 // Foods and recipes load from the Google Sheet (Foods and Recipes tabs).
-const APP_VERSION = '2026-12-28e';
+const APP_VERSION = '2026-12-28f';
 let FOODS = {}, MEALS = {};
 // Freezer tab keys that differ from Foods keys.
 const FZ_FOOD = {'chicken-breast':'chicken','ground-beef':'beef','ground-venison':'venison','beef-stew-meat':'stewmeat','italian-sausage':'isausage','chicken-whole':'halfchicken','pork-country-ribs':'porkribs'};
@@ -1356,17 +1356,22 @@ function fzBrowse(pr){
   const sum = list => list.reduce((a,r)=>a+(r.x.lb||0),0), oc = ui.fzc = ui.fzc||{};
   const ORD = ['Bacon','Breakfast sausage','Steaks','Roasts','Ground','Ribs','Sausage','Stew & other cuts','Chicken breast','Whole & half birds','Prepared meals'];
   const meta = l => `<span class="small muted" style="font-weight:400"> · ${fzW(sum(l))} · ${l.length} item${l.length===1?'':'s'}</span>`;
-  const item = ({x,i}) => { const open = ui.fzOpen===i, opts = pr.includes(x.priority)?pr:pr.concat(x.priority||[]);
-    return `<div class="listrow" style="flex-wrap:wrap"><button style="all:unset;display:flex;flex:1 1 100%;align-items:center;gap:10px;cursor:pointer" data-act="fzopen" data-i="${i}" aria-expanded="${open}"><span class="grow1">${esc(x.item)}</span><span>${fzW(x.lb)}</span><span class="chev" style="transform:rotate(${open?90:0}deg)">›</span></button>${open?`<div style="flex:1 1 100%;margin-top:8px">
+  const item = ({x,i}, label) => { const open = ui.fzOpen===i, opts = pr.includes(x.priority)?pr:pr.concat(x.priority||[]);
+    return `<div class="listrow" style="flex-wrap:wrap"><button style="all:unset;display:flex;flex:1 1 100%;align-items:center;gap:10px;cursor:pointer" data-act="fzopen" data-i="${i}" aria-expanded="${open}"><span class="grow1">${esc(label||x.item)}</span><span>${fzW(x.lb)}</span><span class="chev" style="transform:rotate(${open?90:0}deg)">›</span></button>${open?`<div style="flex:1 1 100%;margin-top:8px">
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><div class="stepper"><button data-act="fz" data-i="${i}" data-d="-1" aria-label="Remove a pound">−</button><input class="numin" type="number" inputmode="decimal" step="0.25" min="0" data-act="fzlb" data-i="${i}" value="${Math.round(x.lb*100)/100}" aria-label="Pounds of ${esc(x.item)}" style="width:64px;text-align:center"><span class="unit">lb</span><button data-act="fz" data-i="${i}" data-d="1" aria-label="Add a pound">+</button></div>
       <button class="iconbtn" data-act="fzdel" data-i="${i}" aria-label="Delete ${esc(x.item)}" title="Delete" style="color:var(--bad)">${I.x}</button></div>
       <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center"><span class="small muted">Priority</span><select class="numin" style="width:auto;text-align:left;padding:3px 6px;font-size:12.5px" data-act="fzpri" data-i="${i}" aria-label="Priority">${opts.map(p=>`<option ${x.priority===p?'selected':''}>${esc(p)}</option>`).join('')}</select>
       <span class="small muted">Date</span><input type="date" class="numin" style="width:auto;text-align:left;padding:3px 6px;font-size:12.5px" data-act="fzdate" data-i="${i}" value="${esc(x.date||'')}" aria-label="Date packed or added for ${esc(x.item)}"></div>
       ${x.notes?`<p class="small muted" style="margin:8px 0 0">${esc(x.notes)}</p>`:''}</div>`:''}</div>`; };
+  // Same item, several packages: one row "Name (3)" with the summed weight; tap it to see each package.
+  const grp = (l, k) => { const names = []; l.forEach(r=>{ if(!names.includes(r.x.item)) names.push(r.x.item); });
+    return names.map(nm=>{ const pk = l.filter(r=>r.x.item===nm); if(pk.length===1) return item(pk[0]);
+      const gk = k+'|'+nm, open = !!oc[gk];
+      return `<div class="listrow" style="flex-wrap:wrap"><button style="all:unset;display:flex;flex:1 1 100%;align-items:center;gap:10px;cursor:pointer" data-act="fzc" data-k="${esc(gk)}" aria-expanded="${open}"><span class="grow1">${esc(nm)} <span class="muted">(${pk.length})</span></span><span>${fzW(sum(pk))}</span><span class="chev" style="transform:rotate(${open?90:0}deg)">›</span></button>${open?`<div style="flex:1 1 100%;margin-left:12px">${pk.map((r,j)=>item(r, `Package ${j+1}`)).join('')}</div>`:''}</div>`; }).join(''); };
   return FZ_CATS.map(c=>{ const inCat = rows.filter(r=>r.c[0]===c); if(!inCat.length) return '';
     const subs = []; inCat.forEach(r=>{ if(!subs.includes(r.c[1])) subs.push(r.c[1]); }); subs.sort((a,b)=>((ORD.indexOf(a)+1)||99)-((ORD.indexOf(b)+1)||99));
     return `<details class="card more" ${oc[c]?'open':''}><summary data-act="fzc" data-k="${esc(c)}">${esc(c)}${meta(inCat)}</summary>${subs.map(sb=>{ const l = inCat.filter(r=>r.c[1]===sb).sort((a,b)=>String(a.x.item).localeCompare(String(b.x.item)) || b.x.lb-a.x.lb), k = c+'|'+sb;
-      return `<details class="more" style="margin:8px 0 0 10px" ${oc[k]?'open':''}><summary data-act="fzc" data-k="${esc(k)}">${esc(sb)}${meta(l)}</summary><div style="margin-left:4px">${l.map(item).join('')}</div></details>`; }).join('')}</details>`; }).join('');
+      return `<details class="more" style="margin:8px 0 0 10px" ${oc[k]?'open':''}><summary data-act="fzc" data-k="${esc(k)}">${esc(sb)}${meta(l)}</summary><div style="margin-left:4px">${grp(l, k)}</div></details>`; }).join('')}</details>`; }).join('');
 }
 function vPantry(){
   const seg = `<div class="seg"><button class="${ui.ptab==='freezer'?'on':''}" data-act="ptab" data-p="freezer">Freezer</button><button class="${ui.ptab==='spices'?'on':''}" data-act="ptab" data-p="spices">Pantry</button></div>`;
@@ -1870,6 +1875,7 @@ function squarePhoto(file){ return new Promise((ok,no)=>{ const r = new FileRead
 const RELEASES = [
   {v:'2026-12-28c', title:"What's new", items:[
     'Freezer: drop-down sections by category (breakfast meat, red meat, poultry, fish, other), then type (steaks, roasts, ground…). Each item shows just its weight; tap it for priority, date, notes and delete.',
+    'Freezer: several packages of the same thing show once, like Venison steak (3) with the total weight. Tap it to see each package.',
     'Freezer: when something hits 0 lb it comes off the list.',
     'Freezer: each item now has a date (packed or added). Set it right in the row; new items default to today.',
     'Delete: tap × on a freezer item, or Edit → Delete from pantry on a pantry item.']},
