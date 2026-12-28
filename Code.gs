@@ -123,6 +123,9 @@ function table_(name) {
   return v.slice(1).map((r, i) => ({ row: i + 2, v: r })).filter(x => x.v.some(c => c !== ''));
 }
 
+// Freezer dates: Sheets turns typed dates into Date objects; send them as yyyy-MM-dd.
+function ymd_(v) { if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd'); return v ? String(v) : ''; }
+
 function parse_(s) { try { return JSON.parse(s); } catch (e) { return null; } }
 
 function loadAll_() {
@@ -133,7 +136,7 @@ function loadAll_() {
   const foods = {};
   table_('Foods').forEach(x => { const o = parse_(x.v[2]); if (o) foods[x.v[0]] = o; });
   const pantry = table_('Pantry').map(x => ({ row: x.row, item: x.v[0], brand: x.v[1], type: x.v[2], size: Number(x.v[3]) || 0, left: x.v[4] === '' ? null : Number(x.v[4]), notes: x.v[6], key: x.v[7], buy: x.v[8] }));
-  const freezer = table_('Freezer').map(x => ({ item: x.v[0], key: x.v[1], lb: Number(x.v[2]) || 0, priority: x.v[3] || 'Normal', cost: x.v[4], notes: x.v[5] }));
+  const freezer = table_('Freezer').map(x => ({ item: x.v[0], key: x.v[1], lb: Number(x.v[2]) || 0, priority: x.v[3] || 'Normal', cost: x.v[4], notes: x.v[5], date: ymd_(x.v[6]) }));
   const requests = table_('Requests').slice(-30).map(x => ({ at: x.v[0], from: x.v[1], text: x.v[2], styles: x.v[3], status: x.v[4], note: x.v[5] }));
   const status = {};
   SHEET.getSheetByName('Status').getDataRange().getValues().slice(1).forEach(r => { status[r[0]] = r[1]; });
@@ -174,8 +177,8 @@ function savePantry_(updates, adds, user) {
 function saveFreezer_(rows, user) {
   const sh = SHEET.getSheetByName('Freezer');
   const last = sh.getLastRow();
-  if (last > 1) sh.getRange(2, 1, last - 1, 6).clearContent();
-  if (rows.length) sh.getRange(2, 1, rows.length, 6).setValues(rows.map(r => [r.item || '', r.key || '', r.lb || 0, r.priority || 'Normal', r.cost || '', r.notes || '']));
+  if (last > 1) sh.getRange(2, 1, last - 1, 7).clearContent();
+  if (rows.length) sh.getRange(2, 1, rows.length, 7).setValues(rows.map(r => [r.item || '', r.key || '', r.lb || 0, r.priority || 'Normal', r.cost || '', r.notes || '', r.date || '']));
   flag_('Freezer', user);
   return { ok: true };
 }
