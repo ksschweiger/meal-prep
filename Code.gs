@@ -161,7 +161,9 @@ function saveData_(data, user) {
 
 function savePantry_(updates, adds, user) {
   const sh = SHEET.getSheetByName('Pantry');
+  const dels = [];
   updates.forEach(u => {
+    if (u.row && u.del) { dels.push(u.row); return; }
     if (u.row && u.left !== undefined) sh.getRange(u.row, 5).setValue(u.left);
     if (u.row && u.size !== undefined) sh.getRange(u.row, 4).setValue(u.size);
   });
@@ -170,6 +172,8 @@ function savePantry_(updates, adds, user) {
     sh.getRange(r, 1, 1, 9).setValues([[a.item || '', a.brand || '', a.type || '', a.size || '', a.left === undefined ? 1 : a.left, '', a.notes || '', a.key || '', a.buy || '']]);
     sh.getRange(r, 6).setFormula('=IF(E' + r + '="","",D' + r + '*E' + r + ')');
   });
+  // Deletes last, bottom row first, so earlier row numbers stay right.
+  dels.filter(r => r > 1).sort((a, b) => b - a).forEach(r => sh.deleteRow(r));
   flag_('Pantry', user);
   return { ok: true };
 }
