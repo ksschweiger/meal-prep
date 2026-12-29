@@ -329,7 +329,7 @@ const I = {
 };
 
 // Foods and recipes load from the Google Sheet (Foods and Recipes tabs).
-const APP_VERSION = '2026-12-28f';
+const APP_VERSION = '2026-12-28g';
 let FOODS = {}, MEALS = {};
 // Freezer tab keys that differ from Foods keys.
 const FZ_FOOD = {'chicken-breast':'chicken','ground-beef':'beef','ground-venison':'venison','beef-stew-meat':'stewmeat','italian-sausage':'isausage','chicken-whole':'halfchicken','pork-country-ribs':'porkribs'};
@@ -1278,6 +1278,17 @@ function vGroceries(){
     return `<details class="card more" style="border-style:dashed;border-top-style:dashed;padding-top:14px"><summary>Meals this trip covers (${ids.length})</summary>${['dinner','lunch','breakfast','snack'].filter(s=>bySlot[s]).map(s=>`<div style="font-weight:700;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);margin:10px 0 2px">${SLOT_LABEL[s]}</div>${bySlot[s].sort((a,b)=>tripWhen[a].days.slice().sort()[0]<tripWhen[b].days.slice().sort()[0]?-1:1).map(id=>`<div class="listrow" style="padding:6px 0"><span class="grow1">${esc(MEALS[id].n)}</span><span class="small muted">${dayRange(tripWhen[id].days)}</span></div>`).join('')}`).join('')}</details>`; })();
   const sec = all.length ? `<div class="card"><div class="eyebrow">Grocery list · ${all.filter(r=>r.packs>0&&onList(r)).length} items</div>${catKeys.map(k=>`<div style="font-weight:700;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);margin:12px 0 2px">${esc(k)}</div>${groupsOf[k].sort((a,b)=>a.F.n.localeCompare(b.F.n)).map(item).join('')}`).join('')}</div>` : '';
   const leanCard = lean ? `<div class="banner prep">${I.cart}<div><b>Perishables only through ${nice(S.settings.leanUntil)}</b>${skipped.length ? `Not buying: ${skipped.map(r=>esc(r.F.n)).join(', ')}. Use what's in the freezer and pantry, or swap the meal if something's missing.` : 'Meat, pantry and frozen items come from what you have.'}</div></div>` : '';
+  // Everything this trip's meals use that comes from home (freezer, pantry, spices): a check-you-have list.
+  const homeCard = (()=>{ const hn = {}, sn = {}, buying = new Set(picked().map(r=>r.f.replace(/-mid$/,'')));
+    trip.parts.filter(pt=>pt.kind!=='mid').forEach(pt=>{ const g = groceryData(pt.ci); if(!g || !g.c) return; Object.entries(g.need||{}).forEach(([f,v])=>{ hn[f] = (hn[f]||0)+v; });
+      Object.entries(spiceNeeds(g.c.start, g.c.end)).forEach(([id,v])=>{ sn[id] = (sn[id]||0)+v; }); });
+    const amt = (F,g) => { if(F.cat==='Meat') return lbOz(g); const n = g/F.pack, pl = String(F.pl||''); if(/can|box|bag|jar|bottle|packet|carton|tub/i.test(pl) && n>=0.4) return `${Math.round(g)} g <span class="muted">(about ${frac(Math.max(.5,Math.round(n*2)/2))} × ${esc(pl)})</span>`; return Math.round(g)+' g'; };
+    const items = Object.keys(hn).filter(f=>FOODS[f] && hn[f]>=5 && !buying.has(f) && !(FOODS[f].fixed)).sort((a,b)=>CAT_ORDER.indexOf(FOODS[a].cat)-CAT_ORDER.indexOf(FOODS[b].cat) || FOODS[a].n.localeCompare(FOODS[b].n));
+    const sp = Object.keys(sn).map(id=>({id, n:SPICE_N[id]||id, g:sn[id]})).filter(x=>x.g>0);
+    if(!items.length && !sp.length) return '';
+    return `<details class="card more" ${ui.homeOpen?'open':''}><summary data-act="homeopen">Check you have at home (${items.length + sp.length})</summary><p class="small muted" style="margin:6px 0 4px">From the freezer and pantry for the meals this trip covers. Tick each one as you confirm it.</p>
+      ${items.map(f=>cbox('H|'+trip.date+'|'+f, `<span class="grow1">${esc(FOODS[f].n)}</span><span class="q">${amt(FOODS[f], hn[f])}</span>`)).join('')}
+      ${sp.map(x=>cbox('H|'+trip.date+'|sp-'+x.id, `<span class="grow1">${esc(x.n)}</span><span class="q">${tspTxt(x.id, x.g)}</span>`)).join('')}</details>`; })();
   const sp = buySp.length ? `<div class="card"><div class="eyebrow">Seasonings</div>${buySp.map(x=>cbox(ci+'|sp-'+x.id, `<span class="grow1">${esc(x.n)}</span><span class="q">1<br><span class="money muted">$3.49</span></span>`)).join('')}</div>` : '';
   const rc = S.requests.filter(r=>/^Receipt/.test(r.text||'') && r.status!=='Done').length;
   const noBudget = !!(S.settings.budgetFrom && c.start.slice(0,7) < S.settings.budgetFrom);
@@ -1296,7 +1307,7 @@ function vGroceries(){
     if(!nights.length) return '';
     return `<details class="card more" style="border-style:dashed;border-top-style:dashed;padding-top:14px"><summary>Drinks this week (${nights.length})</summary>${nights.map(d=>{ const id = S.plan.days[d].d, x = MEALS[id].pair;
       return `<div class="listrow"><span class="b drink" style="width:28px;height:28px">${GLASS[x.glass][1]}</span><span class="grow1"><b>${esc(x.n)}</b><br><span class="small">${nice(d)} · with ${esc(MEALS[id].n)}</span></span></div>${x.buy.map(b=>`<div class="listrow" style="padding:6px 0 6px 38px"><span class="grow1 small">${esc(b)}</span></div>`).join('')}`; }).join('')}<p class="note" style="margin:4px 0 0">Kept separate from the grocery list and food budget.</p></details>`; })()}
-  ${leanCard}${mealsCard}${sec}${sp}<p class="note">Prices are rough estimates for the test. Checked items are on the grocery list and count toward the total. Meat rounds to whole 1 lb packs. When you tap Shopping done, the Pantry tab adds the shelf-stable items you bought (oil, rice, peanut butter and so on) and subtracts what this week's recipes use.</p>`;
+  ${leanCard}${mealsCard}${sec}${sp}${homeCard}<p class="note">Prices are rough estimates for the test. Checked items are on the grocery list and count toward the total. Meat rounds to whole 1 lb packs. When you tap Shopping done, the Pantry tab adds the shelf-stable items you bought (oil, rice, peanut butter and so on) and subtracts what this week's recipes use.</p>`;
 }
 
 // What a week's list buys for the pantry, used when shopping is marked done.
@@ -1679,6 +1690,7 @@ document.addEventListener('change', e=>{
   else if(a==='fzpri'){ S.freezer[+t.dataset.i].priority = t.value; changed('Freezer'); }
   else if(a==='fzdel'){ const i = +t.dataset.i, x = S.freezer[i]; if(!x || !confirm('Delete '+x.item+' from the freezer?')) return; S.freezer.splice(i,1); ui.fzOpen = null; changed('Freezer'); render(); toast('Deleted '+x.item+'.'); }
   else if(a==='fzdate'){ S.freezer[+t.dataset.i].date = t.value; changed('Freezer'); }
+  else if(a==='homeopen'){ e.preventDefault(); ui.homeOpen = !ui.homeOpen; render(); }
   else if(a==='listpick'){ S.checks[t.dataset.key] = t.checked; changed('Groceries'); const sc = window.scrollY; render(); window.scrollTo(0,sc); }
   else if(a==='check'){ S.checks[t.dataset.key] = t.checked; save(); t.closest('.listrow').classList.toggle('done', t.checked); }
   else if(a==='prof'){ markMac(t.dataset.p); S.profile = S.profile||{}; const pr = S.profile[t.dataset.p] = S.profile[t.dataset.p]||{goal:'maintain',act:'active'}; const f = t.dataset.f, v = parseFloat(t.value);
@@ -1873,6 +1885,7 @@ function squarePhoto(file){ return new Promise((ok,no)=>{ const r = new FileRead
 // ---------- What's new ----------
 // Newest first. Each person sees a release once, the next time they open the app; Dev and the live app track it separately.
 const RELEASES = [
+  {v:'2026-12-28g', title:"What's new", items:['Shopping: a new "Check you have at home" list shows everything this trip\'s meals use from the freezer and pantry, with amounts, so you can tick off what you have.']},
   {v:'2026-12-28c', title:"What's new", items:[
     'Freezer: drop-down sections by category (breakfast meat, red meat, poultry, fish, other), then type (steaks, roasts, ground…). Each item shows just its weight; tap it for priority, date, notes and delete.',
     'Freezer: several packages of the same thing show once, like Venison steak (3) with the total weight. Tap it to see each package.',
