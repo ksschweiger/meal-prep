@@ -329,7 +329,7 @@ const I = {
 };
 
 // Foods and recipes load from the Google Sheet (Foods and Recipes tabs).
-const APP_VERSION = '2026-12-28g';
+const APP_VERSION = '2026-12-30a';
 let FOODS = {}, MEALS = {};
 // Freezer tab keys that differ from Foods keys.
 const FZ_FOOD = {'chicken-breast':'chicken','ground-beef':'beef','ground-venison':'venison','beef-stew-meat':'stewmeat','italian-sausage':'isausage','chicken-whole':'halfchicken','pork-country-ribs':'porkribs'};
@@ -1055,13 +1055,11 @@ function statsCard(){
   const money = v => '$'+(Math.round(v*100)/100).toFixed(2);
   const tile = (label, value, sub, color) => `<div style="background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:10px 12px"><div class="small muted">${label}</div><div class="money" style="font-size:22px;font-weight:700;${color?'color:'+color:''}">${value}</div>${sub?`<div class="small muted">${sub}</div>`:''}</div>`;
   let body = '';
-  if(!log.length) body = `<p class="note" style="margin:4px 0 0">Stats start once you build your first cart: which store you use, whether you follow the recommendation, and how much comparing saves.</p>`;
+  if(!log.length) body = `<p class="note" style="margin:4px 0 0">Stats start once you build your first cart: which store you use and what an average order costs.</p>`;
   else {
     const by = {}; log.forEach(x=>{ by[x.store] = (by[x.store]||0)+1; });
-    const stores = Object.keys(by).sort((a,b)=>by[b]-by[a]), usual = stores[0];
-    const followed = log.filter(x=>x.recommended && x.recommended===x.store).length, withRec = log.filter(x=>x.recommended).length;
+    const stores = Object.keys(by).sort((a,b)=>by[b]-by[a]);
     const costs = log.filter(x=>x.cost!=null), avg = costs.reduce((a,x)=>a+x.cost,0)/(costs.length||1);
-    const saved = log.reduce((a,x)=>a + ((x.totals||{})[usual]!=null && x.cost!=null ? (x.totals[usual]-x.cost) : 0), 0);
     const actual = log.filter(x=>x.actual!=null && x.cost!=null), drift = actual.length ? actual.reduce((a,x)=>a+(x.actual-x.cost),0)/actual.length : null;
     // Pie chart of where you shop.
     const COLORS = ['var(--accent)','var(--shop)','var(--drink)','var(--thaw)','var(--warn)'];
@@ -1076,8 +1074,6 @@ function statsCard(){
         <div class="row" style="gap:14px;align-items:center"><svg viewBox="0 0 120 120" width="110" height="110" role="img" aria-label="Where you shop">${slices}</svg><div style="flex:1">${legend}</div></div></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         ${tile('Average order', money(avg))}
-        ${tile('Saved by comparing', money(saved), 'vs. always '+esc(usual.replace(' pickup','')), saved>=0?'var(--good)':'var(--bad)')}
-        ${tile('Followed the pick', withRec?Math.round(followed/withRec*100)+'%':'—', `${followed} of ${withRec} orders`)}
         ${tile('Receipts vs. estimate', drift==null?'—':(drift>=0?'+':'−')+money(Math.abs(drift)), drift==null?'add receipt photos':'average per order')}
       </div>`;
   }
@@ -1086,73 +1082,31 @@ function statsCard(){
   return `<h2 style="font-size:22px">Stats</h2><div class="card">${body}</div>${meals}`;
 }
 const vStats = () => statsCard();
-// ---------- Store comparison (sample prices until real store prices are connected) ----------
-const STORES = [['Kroger','Kroger',1.04],['Meijer','Meijer',1.00],['Aldi pickup','Aldi',0.92],['Aldi in store','Aldi',0.80]];
-function hashN(str){ let h = 2166136261; for(let i=0;i<str.length;i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h>>>0)%1000)/1000; }
-function samplePrice(f, base, store, mult){ return Math.round(base*mult*(0.75 + hashN(f+'|'+store)*0.5)*100)/100; }
-// Price jobs: the app writes S.priceJobs[tripDate] = {status:'waiting', items:[...], at, by};
-// the PC (Claude in Chrome) fills S.prices[store][food] = {p, at, name} and sets status 'done'.
-// Building a cart: job.cart = {store, status:'waiting'} -> the PC fills that store's cart -> 'done'.
-const PICKUP = ['Kroger','Meijer','Aldi pickup'];
-// Only Kroger's cart is filled automatically (official API). Meijer and Aldi carts are built by hand in their apps.
-const AUTO_CART = ['Kroger'];
-function compareCard(items, trip){
-  const jobs = S.priceJobs||{}, job = jobs[trip.date], prices = Object.assign({}, S.prices||{});
-  // The price checker may save Aldi as "Aldi"; treat it as "Aldi pickup".
-  if(prices.Aldi) prices['Aldi pickup'] = Object.assign({}, prices.Aldi, prices['Aldi pickup']||{});
-  const calc = job && job.status!=='done', cart = job && job.cart;
-  // Only the checked items are priced.
-  items = items.filter(r=>r.packs>0).map(r=>({f:r.f.replace(/-mid$/,''), F:r.F, packs:r.packs, cost:r.cost}));
-  const btn = calc
-    ? `<button class="btn primary block" disabled style="opacity:.5">Compare cost</button>`
-    : `<button class="btn primary block" data-act="compare" data-trip="${trip.date}">${job?'Recalculate':'Compare cost'}</button>`;
-  // Collapsed until a price check has been asked for.
-  if(!job) return `<div class="card"><div class="eyebrow">Compare stores</div>${btn}</div>`;
-  if(calc) return `<div class="card"><div class="eyebrow">Compare stores</div><div class="status" style="margin-bottom:8px"><span style="flex:1"><b>Calculating…</b> Looking up prices for ${job.items.length} checked items. Results show up here in a few minutes.</span><button class="btn" style="padding:6px 12px" data-act="unlocklist" data-trip="${trip.date}">Cancel</button></div>${btn}</div>`;
-  if(!items.length) return `<div class="card"><div class="eyebrow">Compare stores</div><p class="note" style="margin:0 0 8px">Check some items first.</p>${btn}</div>`;
-  const lineP = (store, r) => {
-    if(store==='Aldi in store'){ const a = (prices['Aldi pickup']||{})[r.f]; return a ? Math.round(a.p*r.packs*0.88*100)/100 : null; }
-    const x = (prices[store]||{})[r.f]; return x ? Math.round(x.p*r.packs*100)/100 : null; };
-  // A store that doesn't carry an item still gets it in its total, at the average of the stores that do (one store: its price).
-  // Items no store carries are left out of every total, so totals stay like for like. Filled-in prices are marked est.
-  const real = STORES.map(([name])=>items.map(r=>lineP(name, r)));
-  const st = STORES.map(([name,chain],si)=>{ const lines = items.map((r,i)=>{ const p = real[si][i]; if(p!=null) return {r, p};
-      const others = real.filter((x,j)=>j!==si && STORES[j][0]!=='Aldi in store').map(x=>x[i]).filter(v=>v!=null);
-      if(!others.length) return {r, p:null, none:true};
-      const where = STORES.map(([n],j)=>({n, p:real[j][i]})).filter(x=>x.n!==name && x.n!=='Aldi in store' && x.p!=null).sort((a,b)=>a.p-b.p);
-      return {r, p:Math.round(others.reduce((a,v)=>a+v,0)/others.length*100)/100, est:true, where}; });
-    const priced = lines.filter(l=>l.p!=null), filled = lines.filter(l=>l.est);
-    return {name, chain, lines, total:priced.reduce((a,x)=>a+x.p,0), filled, missing:filled.length}; });
-  const low = {}; items.forEach((r,i)=>{ const v = st.map(x=>x.lines[i]).filter(l=>l.p!=null && !l.est).map(l=>l.p); low[r.f] = v.length ? Math.min(...v) : null; });
-  const unpriced = items.filter(r=>!PICKUP.some(s=>(prices[s]||{})[r.f])).length;
-  // Recommendation compares pickup orders that priced everything; Aldi in store is its own option.
-  const pick = st.filter(x=>x.name!=='Aldi in store'), inStore = st.find(x=>x.name==='Aldi in store');
-  let rec = '', goIn = '', best = null;
-  if(pick.length){
-    best = pick.reduce((a,b)=>b.total<a.total?b:a);
-    let pair = null;
-    pick.forEach((a,i)=>pick.forEach((b,j)=>{ if(j<=i || a.chain===b.chain) return;
-      let tot = 0, na = 0, nb = 0; items.forEach((r,k)=>{ const pa = a.lines[k].p, pb = b.lines[k].p; if(pa<=pb){ tot += pa; na++; } else { tot += pb; nb++; } });
-      if(na && nb && (!pair || tot<pair.tot)) pair = {a, b, tot, na, nb}; }));
-    const save = pair ? best.total - pair.tot : 0;
-    const extra = best.filled.length ? ` <span style="color:var(--bad)">${best.filled.length===1?'1 item isn\'t':best.filled.length+' items aren\'t'} sold there, so that's a second stop.</span>` : '';
-    rec = !pair || save < 1 ? `<b>Stick with ${esc(best.name)}.</b> Splitting into two orders wouldn't save anything.${extra}`
-      : save >= 10 ? `<b>Split it: ${esc(pair.a.name)} (${pair.na} items) + ${esc(pair.b.name)} (${pair.nb} items).</b> Saves about $${save.toFixed(2)} vs. all at ${esc(best.name)}.`
-      : `<b>Stick with ${esc(best.name)}.</b> Splitting between ${esc(pair.a.name)} and ${esc(pair.b.name)} only saves $${save.toFixed(2)}, probably not worth a second stop.${extra}`;
-    goIn = inStore && best.total - inStore.total >= 1 ? `<div class="small" style="margin-top:6px">Or shop Aldi in person: ${inStore.missing?'~':'about '}$${inStore.total.toFixed(2)} (estimated), roughly $${(best.total-inStore.total).toFixed(2)} less than ${esc(best.name)}${/pickup/.test(best.name)?'':' pickup'}.</div>` : '';
-  } else rec = 'Some items still need prices. Tap Recalculate.';
-  ui._cmp = {best: best && best.name, totals: Object.fromEntries(st.map(x=>[x.name, Math.round(x.total*100)/100]))};
-  const key = 'cmp'+trip.date, cartBusy = cart && cart.status!=='done';
-  const rows = st.slice().sort((a,b)=>a.total-b.total).map(x=>`<details class="cmp" ${ui.cmpOpen===x.name+key?'open':''}><summary data-act="cmpopen" data-k="${esc(x.name+key)}"><span class="grow1"><b>${esc(x.name)}</b>${x===best?' <span class="pill good">Cheapest pickup</span>':''}${x.missing?` <span class="pill bad">${x.missing} item${x.missing>1?'s':''} missing</span>`:''}</span><span class="money" style="margin-left:auto;font-size:17px;${x.missing?'color:var(--bad)':''}">${x.missing?'~':''}$${x.total.toFixed(2)}</span>${x.missing?`<span class="small" style="flex-basis:100%;order:9;color:var(--bad);line-height:1.35">${x.filled.map(l=>`Not available here: ${esc(l.r.F.n)}${l.where.length?' — get it at '+l.where.map(w=>`${esc(w.n)} ($${w.p.toFixed(2)})`).join(' or '):''}`).join('<br>')}</span>`:''}</summary>
-    ${x.lines.map(l=>`<div class="listrow" style="padding:6px 0"><span class="grow1">${esc(l.r.F.n)}<br><span class="small muted">${esc(l.r.packs+' × '+(l.r.F.pl||''))}${x.name!=='Aldi in store'&&(prices[x.name]||{})[l.r.f]?' · '+esc((prices[x.name][l.r.f].name||'').slice(0,40)):''}${l.est?' · <span style="color:var(--bad)">not sold here, average of other stores</span>':''}</span></span><span class="money" style="${l.est?'color:var(--bad)':l.p!=null&&l.p===low[l.r.f]?'color:var(--good);font-weight:700':''}">${l.p==null?'—':(l.est?'~':'')+'$'+l.p.toFixed(2)}</span></div>`).join('')}
-    ${AUTO_CART.includes(x.name) && !x.missing && !cartBusy ? `<button class="btn primary block" style="margin:6px 0 10px" data-act="buildcart" data-trip="${trip.date}" data-store="${esc(x.name)}">Build ${esc(x.name.replace(' pickup',''))} cart</button>` : PICKUP.includes(x.name) ? `<p class="note" style="margin:4px 0 10px">Add these in the ${esc(x.chain)} app. The names above are the matched items.</p>` : ''}</details>`).join('');
-  const asOf = (()=>{ const ds_ = []; PICKUP.forEach(s=>items.forEach(r=>{ const x=(prices[s]||{})[r.f]; if(x&&x.at) ds_.push(x.at); })); ds_.sort(); return ds_.length ? `Prices as of ${nice(ds_[0].slice(0,10))}` : ''; })();
-  const cartLine = !cart ? '' : cartBusy ? `<div class="status" style="margin-top:8px"><span style="flex:1"><b>Building your ${esc(cart.store.replace(' pickup',''))} cart…</b></span></div>`
+// ---------- Kroger prices (rough cost for the monthly budget) ----------
+// The app writes S.priceJobs[tripDate] = {status:'waiting', items:[...], at, by}; the PC looks the items up
+// with the Kroger API, fills S.prices.Kroger[food] = {p, at, name, id} and sets status 'done'.
+// Building a cart: job.cart = {store, status:'waiting'} -> the PC fills the Kroger cart -> 'done'.
+const krogerOf = f => { const x = ((S.prices||{}).Kroger||{})[f]; return x && x.p>0 ? x : null; };
+// Price of one pack: Kroger's when we have it, else the Foods tab price.
+const packPrice = (f, F) => { const x = krogerOf(f); return x ? x.p : F.price; };
+function priceCard(items, trip){
+  const job = (S.priceJobs||{})[trip.date], calc = job && job.status!=='done', cart = job && job.cart, cartBusy = cart && cart.status!=='done';
+  items = items.filter(r=>r.packs>0).map(r=>({F:r.F, packs:r.packs, cost:r.cost, k:krogerOf(r.f.replace(/-mid$/,''))}));
+  const btn = `<button class="btn primary block" ${calc?'disabled style="opacity:.5"':`data-act="compare" data-trip="${trip.date}"`}>${job?'Update Kroger prices':'Get Kroger prices'}</button>`;
+  const total = items.reduce((a,r)=>a+r.cost,0), priced = items.filter(r=>r.k), missing = items.length - priced.length;
+  ui._cmp = {best:null, totals:{Kroger:Math.round(total*100)/100}};
+  const oldest = priced.map(r=>r.k.at).filter(Boolean).sort()[0];
+  const head = `<div class="eyebrow">Kroger prices ${oldest?`<span class="pill good">as of ${esc(nice(oldest.slice(0,10)))}</span>`:''}</div>`;
+  if(calc) return `<div class="card">${head}<div class="status" style="margin-bottom:8px"><span style="flex:1"><b>Looking up prices…</b> ${job.items.length} checked items. Your computer checks once an hour.</span><button class="btn" style="padding:6px 12px" data-act="unlocklist" data-trip="${trip.date}">Cancel</button></div>${btn}</div>`;
+  if(!items.length) return `<div class="card">${head}<p class="note" style="margin:0">Check some items first.</p></div>`;
+  const key = 'kroger'+trip.date;
+  const rows = priced.length ? `<details class="cmp" ${ui.cmpOpen===key?'open':''}><summary data-act="cmpopen" data-k="${esc(key)}"><span class="grow1"><b>${priced.length} of ${items.length} items priced</b></span><span class="money" style="margin-left:auto;font-size:17px">about $${total.toFixed(2)}</span></summary>
+    ${items.map(r=>`<div class="listrow" style="padding:6px 0"><span class="grow1">${esc(r.F.n)}<br><span class="small muted">${esc(r.packs+' × '+(r.F.pl||''))} · ${r.k?esc((r.k.name||'').slice(0,40)):'no Kroger price, using the usual one'}</span></span><span class="money">$${r.cost.toFixed(2)}</span></div>`).join('')}
+    ${missing || !job || cartBusy ? '' : `<button class="btn primary block" style="margin:6px 0 10px" data-act="buildcart" data-trip="${trip.date}" data-store="Kroger">Build Kroger cart</button>`}</details>` : '';
+  const cartLine = !cart ? '' : cartBusy ? `<div class="status" style="margin-top:8px"><span style="flex:1"><b>Building your Kroger cart…</b></span></div>`
     : `<div class="status" style="margin-top:8px"><span style="flex:1"><b>${esc(cart.store.replace(' pickup',''))} cart is ready.</b> Open the ${esc(cart.store.replace(' pickup',''))} app to review and submit.${cart.note?' '+esc(cart.note):''}</span></div>`;
-  return `<div class="card"><div class="eyebrow">Compare stores ${asOf?`<span class="pill good">${esc(asOf)}</span>`:''}</div>
-    <div class="banner prep" style="margin:6px 0 8px"><div>${rec}${goIn}${unpriced?`<div class="small" style="margin-top:6px">${unpriced} checked item${unpriced>1?'s have':' has'} no price yet. Recalculate to look ${unpriced>1?'them':'it'} up.</div>`:''}</div></div>${rows}${cartLine}
-    <div style="margin-top:8px">${btn}</div>
-    <p class="note" style="margin:6px 0 0">Only checked items are priced. Green = lowest price for that item. Red ~ = not sold at that store, estimated from the others. Aldi in store is estimated about 12% under Aldi pickup.</p></div>`;
+  return `<div class="card">${head}${rows}${cartLine}<div style="margin-top:8px">${btn}</div>
+    <p class="note" style="margin:6px 0 0">A rough cost for the budget below, even if you shop somewhere else.</p></div>`;
 }
 // One shopping week's list: rows by category (Midweek = the fresh trip), pantry/freezer checks and seasonings.
 function groceryData(ci){
@@ -1163,7 +1117,7 @@ function groceryData(ci){
   const haveIt = f => !!(S.haveIt||{})[ci+'|'+f];
   let total = 0;
   const midRows = [];
-  Object.keys(late).forEach(f=>{ if(late[f]<5) return; const F = FOODS[f], packs = Math.ceil(late[f]/F.pack - .03), cost = packs*F.price; total += cost; midRows.push({f:f+'-mid',F,need:late[f],fromF:0,packs,cost,extra:0}); need[f] -= late[f]; });
+  Object.keys(late).forEach(f=>{ if(late[f]<5) return; const F = FOODS[f], packs = Math.ceil(late[f]/F.pack - .03), cost = packs*packPrice(f,F); total += cost; midRows.push({f:f+'-mid',F,need:late[f],fromF:0,packs,cost,extra:0}); need[f] -= late[f]; });
   if(midRows.length) rows['Midweek'] = midRows;
   Object.keys(need).forEach(f=>{
     const F = FOODS[f]; if(!F || need[f]<5 || neverBuy(f)) return;
@@ -1172,7 +1126,7 @@ function groceryData(ci){
     const st = stapleOf(f);
     if(st){ const hv = st.have*28.35; fromP = Math.min(hv, n); n -= fromP; if(neverBuy(f)) return; if(n<5 && hv < need[f]*1.5) checks.push({kind:'staple', f, st, g:need[f]}); }
     if(n<5 && !F.freezerOnly){ return; }
-    const packs = Math.ceil(n/F.pack - .03), cost = packs*F.price, extra = packs*F.pack - n;
+    const packs = Math.ceil(n/F.pack - .03), cost = packs*packPrice(f,F), extra = packs*F.pack - n;
     const row = {f,F,need:need[f],fromF,fromP,packs,cost,extra,short:F.freezerOnly && n>5, staple:!!st};
     if(lean && !PERISH.includes(F.cat)){ skipped.push(row); return; }
     if(COMMON.includes(f)){ common.push(row); if(!haveIt(f)) total += cost; return; }
@@ -1235,7 +1189,7 @@ function vGroceries(){
   const locked = !!((S.priceJobs||{})[trip.date] && S.priceJobs[trip.date].status!=='done');
   Object.values(rows).forEach(a=>a.forEach(r=>{ r.defOn = r.packs>0; }));
   common.forEach(r=>{ r.defOn = false; r.usual = true; (rows[r.F.cat] = rows[r.F.cat]||[]).push(r); });
-  checks.forEach(k=>{ if(k.kind==='staple'){ const F = FOODS[k.f]; if(![].concat(...Object.values(rows)).some(r=>r.f===k.f)) (rows[F.cat] = rows[F.cat]||[]).push({f:k.f, F, need:k.g, packs:1, cost:F.price, defOn:false, close:'pantry'}); }
+  checks.forEach(k=>{ if(k.kind==='staple'){ const F = FOODS[k.f]; if(![].concat(...Object.values(rows)).some(r=>r.f===k.f)) (rows[F.cat] = rows[F.cat]||[]).push({f:k.f, F, need:k.g, packs:1, cost:packPrice(k.f,F), defOn:false, close:'pantry'}); }
     else if(k.kind==='meat'){ const r = [].concat(...Object.values(rows)).find(x=>x.f===k.f); if(r) r.close = 'freezer'; } });
   const picked = () => [].concat(...Object.values(rows)).filter(r=>r.packs>0 && onList(r));
   total = picked().reduce((a,r)=>a+r.cost,0) + buySp.length*3.49;
@@ -1295,7 +1249,7 @@ function vGroceries(){
   const tripNote = trip.kind==='mid' ? `${esc(S.settings.store)}` : `${esc(S.settings.store)} · covers ${nice(c.start)} dinner through ${c.end<S.plan.end ? nice(add(c.end,1))+' lunch' : nice(S.plan.end)+' (end of the plan)'}`;
   return `<h2 style="font-size:22px">Shopping</h2>${tripBar}
   <p class="note" style="margin:-4px 0 0;text-align:center">${tripNote}</p>
-  ${compareCard(picked(), trip)}<div class="card budget"><div class="row between"><span class="eyebrow">Estimated</span><span class="eyebrow">${noBudget?'':'Monthly pace'}</span></div>
+  ${priceCard(picked(), trip)}<div class="card budget"><div class="row between"><span class="eyebrow">Estimated</span><span class="eyebrow">${noBudget?'':'Monthly pace'}</span></div>
     <div class="row between"><span class="bignum money">$${total.toFixed(2)}</span>${noBudget?`<span class="small muted">Budget starts ${MON[+S.settings.budgetFrom.slice(5,7)-1]}</span></div>`:`<span class="money" style="font-size:17px;color:${pace>budget?'var(--bad)':'var(--good)'}">$${Math.round(pace)} / $${budget}</span></div>
     <div class="bar" style="--pc:${pace>budget?'var(--bad)':'var(--good)'}"><i style="width:${pct}%"></i></div>`}
     ${trip.kind==='mid' ? `<button class="btn primary block" data-act="cart" data-ci="${ci}">Add to cart</button>` : ((S.locked||{})[c.start]
@@ -1638,7 +1592,7 @@ document.addEventListener('click', e=>{
   else if(a==='compare'){ const T = upcomingTrips(), tr = T.find(x=>x.date===t.dataset.trip); if(!tr) return;
     const items = (ui._picked||[]).filter(r=>r.packs>0).map(r=>({f:r.f.replace(/-mid$/,''), n:r.F.n, pl:r.F.pl, packs:r.packs, cost:r.cost}));
     S.priceJobs = S.priceJobs||{}; S.priceJobs[tr.date] = {status:'waiting', at:new Date().toISOString(), by:USER.name, items};
-    changed('Price check'); render(); toast('Price check requested. Results show up here in a few minutes.'); }
+    changed('Price check'); render(); toast('Price check requested. Your computer checks once an hour.'); }
   else if(a==='buildcart'){ closeSheet(); const j = (S.priceJobs||{})[t.dataset.trip]; if(!j) return; j.items = (ui._picked||[]).filter(r=>r.packs>0).map(r=>({f:r.f.replace(/-mid$/,''), n:r.F.n, pl:r.F.pl, packs:r.packs, cost:r.cost})); j.cart = {store:t.dataset.store, status:'waiting', at:new Date().toISOString(), by:USER.name};
     (S.shopLog = S.shopLog||[]).push({trip:t.dataset.trip, at:j.cart.at, by:USER.name, store:t.dataset.store, recommended:(ui._cmp||{}).best||null, totals:(ui._cmp||{}).totals||{}, items:j.items.length, cost:((ui._cmp||{}).totals||{})[t.dataset.store]||null}); changed('Build cart'); render(); toast(`Building your ${t.dataset.store.replace(' pickup','')} cart.`); }
   else if(a==='unlocklist'){ if(S.priceJobs) delete S.priceJobs[t.dataset.trip]; changed('Price check'); render(); }
@@ -1760,7 +1714,7 @@ function cartSheet(ci){
   const lines = [];
   tmp.querySelectorAll('.card').forEach(card=>{
     const head = card.querySelector('.eyebrow'); if(!head) return; const h = head.textContent.trim();
-    if(/Drinks|Check before|Probably have|Compare|Estimated/i.test(h)) return;
+    if(/Drinks|Check before|Probably have|Kroger prices|Estimated/i.test(h)) return;
     const items = [...card.querySelectorAll('.listrow:not(.off)')].map(r=>{ const n = r.querySelector('.grow1 > span:first-child') || r.querySelector('.grow1'); const q = r.querySelector('.q'); return n ? '• '+n.textContent.trim().split('\n')[0]+(q?' — '+q.textContent.trim().split('$')[0].trim():'') : ''; }).filter(Boolean);
     if(items.length) lines.push(h, ...items, '');
   });
@@ -1776,7 +1730,7 @@ function cartSheet(ci){
     const busy = job && job.cart && job.cart.status!=='done';
     top = busy ? `<p style="margin:0"><b>Building your Kroger cart…</b> You'll get a notification when it's ready.</p>`
       : priced ? `<p style="margin:0">Your computer can fill your Kroger pickup cart with these items. You review and submit it in the Kroger app.</p><button class="btn primary block" data-act="buildcart" data-trip="${trip.date}" data-store="Kroger">Fill my Kroger cart</button>`
-      : `<p style="margin:0">To fill the Kroger cart automatically, tap <b>Compare cost</b> first so every item has a Kroger match. Or copy the list below.</p>`;
+      : `<p style="margin:0">To fill the Kroger cart automatically, tap <b>Get Kroger prices</b> first so every item has a Kroger match. Or copy the list below.</p>`;
   } else {
     top = `<p style="margin:0">Add these in the ${esc(label)} app, or copy the list below.</p>`;
   }
@@ -1885,6 +1839,7 @@ function squarePhoto(file){ return new Promise((ok,no)=>{ const r = new FileRead
 // ---------- What's new ----------
 // Newest first. Each person sees a release once, the next time they open the app; Dev and the live app track it separately.
 const RELEASES = [
+  {v:'2026-12-30a', title:"What's new", items:['Shopping: store comparison is gone. The estimate and monthly pace now use Kroger prices as a rough guide, and the usual price where Kroger has none.']},
   {v:'2026-12-28g', title:"What's new", items:['Shopping: a new "Check you have at home" list shows everything this trip\'s meals use from the freezer and pantry, with amounts, so you can tick off what you have.']},
   {v:'2026-12-28c', title:"What's new", items:[
     'Freezer: drop-down sections by category (breakfast meat, red meat, poultry, fish, other), then type (steaks, roasts, ground…). Each item shows just its weight; tap it for priority, date, notes and delete.',
